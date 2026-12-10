@@ -12,7 +12,8 @@
     { "id": "store", "root": "internal/store", "description": "PostgreSQL persistence; the only database user.", "mayImport": ["domain"], "language": "go" },
     { "id": "config", "root": "internal/config", "description": "Environment configuration.", "mayImport": ["platform"], "language": "go" },
     { "id": "platform", "root": "internal/platform", "description": "Self-contained libraries (crypto, signatures, SSRF, metrics); no HookRelay imports.", "language": "go" },
-    { "id": "domain", "root": "internal/domain", "description": "Core types and pure rules; imports no other layer.", "language": "go" }
+    { "id": "domain", "root": "internal/domain", "description": "Core types and pure rules; imports no other layer.", "language": "go" },
+    { "id": "testutil", "root": "internal/testutil", "description": "Test helpers: isolated schemas and wired apps. Imported only by tests.", "mayImport": ["app", "config", "store", "domain", "platform"], "language": "go" }
   ],
   "rules": [
     { "id": "manifest-integrity", "type": "manifest-integrity", "severity": "error" },

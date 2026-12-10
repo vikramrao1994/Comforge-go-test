@@ -161,7 +161,9 @@ type Job struct {
 // destinations, and of destinations already at their in-flight limit, are
 // skipped so one slow destination cannot monopolize the worker pool.
 // SKIP LOCKED makes concurrent claims (across goroutines or instances)
-// return disjoint rows.
+// return disjoint rows. The in-flight limit is evaluated when the claim
+// starts, so concurrent claimers can briefly exceed it by a few requests;
+// the engine claims one delivery per call to keep that overshoot small.
 func (s *Store) Claim(ctx context.Context, worker string, limit int, lease time.Duration) ([]*Job, error) {
 	var jobs []*Job
 	err := s.tx(ctx, func(tx pgx.Tx) error {

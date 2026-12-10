@@ -1,0 +1,37 @@
+{{define "content"}}
+<div class="page-head"><div><h1>Events</h1><p class="muted">Every webhook HookRelay accepted, newest first.</p></div></div>
+<form class="filters card" role="search" method="get" action="/events" hx-get="/events" hx-target="#results" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:input[type=search], submit" hx-indicator="#results-spin">
+  <label class="field grow"><span>Search</span><input type="search" name="q" value="{{.Query.Get "q"}}" placeholder="Event ID, idempotency key or payload text"></label>
+  {{template "source-dest-filters" dict "Opts" .Data.Opts "Query" .Query}}
+  <label class="field"><span>Delivery status</span>
+    <select name="status"><option value="">Any</option>{{range statuses}}<option value="{{.}}" {{if eq (toString .) ($.Query.Get "status")}}selected{{end}}>{{statusLabel .}}</option>{{end}}</select></label>
+  <div class="filter-actions"><button class="btn" type="submit">Apply</button>{{if .Data.Filtered}}<a class="btn btn-ghost" href="/events">Reset</a>{{end}}<span id="results-spin">{{template "spinner"}}</span></div>
+</form>
+<div id="results" aria-live="polite">{{template "results" .}}</div>
+{{end}}
+
+{{define "results"}}
+{{if .Data.Events}}
+<div class="card table-card"><div class="table-wrap"><table>
+  <thead><tr><th scope="col">Event</th><th scope="col">Source</th><th scope="col">Received</th><th scope="col">Idempotency key</th><th scope="col" class="num">Size</th><th scope="col" class="num">Deliveries</th></tr></thead>
+  <tbody>
+  {{range .Data.Events}}
+  <tr>
+    <td><a class="mono" href="/events/{{.ID}}">{{.ID}}</a></td>
+    <td><a href="/sources/{{.SourceID}}">{{.SourceName}}</a></td>
+    <td><time datetime="{{isoTime .ReceivedAt}}" title="{{fmtTime .ReceivedAt}}">{{timeAgo .ReceivedAt}}</time></td>
+    <td class="mono small truncate">{{with .IdempotencyKey}}{{truncate . 40}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td class="num">{{bytes .BodySize}}</td>
+    <td class="num">{{.DeliveryCount}}{{if gt .FailedCount 0}} <span class="text-err">· {{.FailedCount}} failed</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table></div></div>
+{{template "pager" dict "P" .Data.Pager "Q" .Query}}
+{{else}}
+<div class="card empty">
+  {{if .Data.Filtered}}<p>No events match these filters.</p><a class="btn" href="/events">Reset filters</a>
+  {{else}}<h2>No events yet</h2><p class="muted">Send a webhook to a source’s ingestion URL; it will appear here within a second.</p><a class="btn" href="/sources">View sources</a>{{end}}
+</div>
+{{end}}
+{{end}}

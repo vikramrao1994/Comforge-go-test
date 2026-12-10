@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Destinations</h1><p class="muted">HTTP endpoints that receive forwarded events. Statistics cover the last 7 days.</p></div>
+  {{if .User.CanWrite}}<a class="btn btn-primary" href="/destinations/new">New destination</a>{{end}}
+</div>
+<form class="filters card" role="search" method="get" action="/destinations" hx-get="/destinations" hx-target="#results" hx-push-url="true" hx-trigger="input changed delay:300ms from:input[type=search], submit" hx-indicator="#results-spin">
+  <label class="field grow"><span class="visually-hidden">Search destinations</span><input type="search" name="q" value="{{.Query.Get "q"}}" placeholder="Search by name or URL…"></label>
+  <noscript><button class="btn" type="submit">Search</button></noscript>
+  <span id="results-spin">{{template "spinner"}}</span>
+</form>
+<div id="results">{{template "results" .}}</div>
+{{end}}
+
+{{define "results"}}
+{{if .Data.Destinations}}
+<div class="card table-card"><div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">URL</th><th scope="col" class="num">Success (7d)</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Queued</th><th scope="col" class="num">p95 latency</th></tr></thead>
+  <tbody>
+  {{range .Data.Destinations}}
+  <tr>
+    <th scope="row"><a href="/destinations/{{.ID}}">{{.Name}}</a></th>
+    <td>{{template "enabled" .Enabled}}</td>
+    <td class="mono small truncate url-cell" title="{{.URL}}">{{.URL}}</td>
+    <td class="num">{{pct .Stats.SuccessRate}}</td>
+    <td class="num {{if gt .Stats.Failed 0}}text-err{{end}}">{{num .Stats.Failed}}</td>
+    <td class="num">{{num .Stats.Queued}}</td>
+    <td class="num">{{if gt .Stats.P95DurationMS 0.0}}{{ms .Stats.P95DurationMS}}{{else}}<span class="muted">—</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div></div>
+{{else if .Query.Get "q"}}
+<div class="card empty"><p>No destinations match “{{.Query.Get "q"}}”.</p><a class="btn" href="/destinations">Clear search</a></div>
+{{else}}
+<div class="card empty">
+  <h2>No destinations yet</h2>
+  <p class="muted">A destination is an HTTPS endpoint (your service, a queue gateway, a partner) that should receive webhooks.</p>
+  {{if .User.CanWrite}}<a class="btn btn-primary" href="/destinations/new">Register a destination</a>{{end}}
+</div>
+{{end}}
+{{end}}

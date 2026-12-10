@@ -1,0 +1,89 @@
+{{define "content"}}
+{{$o := .Data.O}}
+<div class="page-head">
+  <div><h1>Overview</h1><p class="muted">{{$o.Window.Label}} · delivery health at a glance</p></div>
+  <nav class="segmented" aria-label="Time window">
+    {{range .Data.Windows}}<a href="?window={{.Key}}" {{if eq .Key $o.Window.Key}}aria-current="true"{{end}}>{{.Key}}</a>{{end}}
+  </nav>
+</div>
+
+{{if eq .Data.SourceCount 0}}
+<div class="card callout">
+  <h2>Get started</h2>
+  <ol class="steps">
+    <li><a href="/destinations/new">Register a destination</a>: the HTTP endpoint that should receive webhooks.</li>
+    <li><a href="/sources/new">Create a source</a> linked to it. You’ll get a unique ingestion URL and signing secret.</li>
+    <li>Point your webhook provider (or <code>make demo</code>) at the ingestion URL and watch deliveries arrive here.</li>
+  </ol>
+</div>
+{{end}}
+
+<section class="stats" aria-label="Key metrics">
+  <div class="stat card"><span class="stat-label">Events received</span><span class="stat-value">{{num $o.Stats.Events}}</span><span class="stat-sub">{{$o.Window.Label}}</span></div>
+  <div class="stat card"><span class="stat-label">Success rate</span><span class="stat-value {{if and (ge $o.Stats.SuccessRate 0.0) (lt $o.Stats.SuccessRate 0.95)}}text-err{{end}}">{{pct $o.Stats.SuccessRate}}</span><span class="stat-sub">of {{num (add $o.Stats.Succeeded $o.Stats.Failed)}} completed deliveries</span></div>
+  <div class="stat card"><span class="stat-label">Failed deliveries</span><span class="stat-value {{if gt $o.Stats.Failed 0}}text-err{{end}}">{{num $o.Stats.Failed}}</span><span class="stat-sub"><a href="/deliveries?status=failed">View failed</a></span></div>
+  <div class="stat card"><span class="stat-label">Queued deliveries</span><span class="stat-value">{{num $o.Stats.Pending}}</span><span class="stat-sub">{{num $o.Stats.Retrying}} waiting to retry</span></div>
+  <div class="stat card"><span class="stat-label">Avg. attempt duration</span><span class="stat-value">{{ms $o.Stats.AvgDurationMS}}</span><span class="stat-sub">across responding destinations</span></div>
+</section>
+
+<section class="card" aria-labelledby="activity-title">
+  <div class="card-head">
+    <h2 id="activity-title">Activity</h2>
+    <ul class="legend" aria-label="Legend">
+      <li><span class="swatch swatch-events"></span>Events</li>
+      <li><span class="swatch swatch-ok"></span>Delivered</li>
+      <li><span class="swatch swatch-err"></span>Failed</li>
+    </ul>
+  </div>
+  {{$c := .Data.Chart}}
+  {{if $c.Empty}}<p class="muted chart-empty">No activity in this window yet.</p>{{end}}
+  <svg class="chart" viewBox="0 0 {{$c.Width}} {{$c.Height}}" role="img" aria-labelledby="activity-title activity-desc" preserveAspectRatio="none">
+    <desc id="activity-desc">Bar chart of events received and deliveries completed per interval. The table below lists the same data.</desc>
+    {{range $c.Grid}}<line class="grid" x1="44" x2="{{$c.Width}}" y1="{{.Y}}" y2="{{.Y}}"/><text class="axis" x="38" y="{{.Y}}" dy="4" text-anchor="end">{{.Label}}</text>{{end}}
+    {{range $c.Bars}}<g><title>{{.Title}}</title>
+      <rect class="bar-events" x="{{.X}}" y="{{.EventsY}}" width="{{.W}}" height="{{.EventsH}}" rx="2"/>
+      <rect class="bar-ok" x="{{addf .X .W}}" y="{{.OkY}}" width="{{.W}}" height="{{.OkH}}" rx="2"/>
+      <rect class="bar-err" x="{{addf .X .W}}" y="{{.FailY}}" width="{{.W}}" height="{{.FailH}}" rx="2"/>
+    </g>{{end}}
+    {{range $c.Labels}}<text class="axis" x="{{.X}}" y="210" text-anchor="middle">{{.Text}}</text>{{end}}
+  </svg>
+  <details class="chart-data"><summary>Show data table</summary>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Interval</th><th scope="col" class="num">Events</th><th scope="col" class="num">Delivered</th><th scope="col" class="num">Failed</th></tr></thead>
+    <tbody>{{range $c.Bars}}<tr><td>{{.Title}}</td><td class="num">{{.Events}}</td><td class="num">{{.Succeeded}}</td><td class="num">{{.Failed}}</td></tr>{{end}}</tbody></table></div>
+  </details>
+</section>
+
+<div class="grid-2">
+  <section class="card" aria-labelledby="failures-title">
+    <div class="card-head"><h2 id="failures-title">Recent failures</h2><a class="small" href="/deliveries?status=failed">All failed →</a></div>
+    {{if .Data.O.RecentFailures}}
+    <ul class="list">
+      {{range .Data.O.RecentFailures}}
+      <li>
+        <div class="list-main">
+          <a href="/deliveries/{{.ID}}" class="mono">{{.ID}}</a>
+          <span class="muted small">{{.SourceName}} → {{.DestinationName}} · {{timeAgo .UpdatedAt}}</span>
+          {{with .LastError}}<span class="small text-err truncate" title="{{.}}">{{truncate . 90}}</span>{{end}}
+        </div>
+        <div class="list-side">{{template "status" .Status}}{{template "httpcode" .LastStatusCode}}</div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="empty-inline">No failed or retrying deliveries. 🎉</p>{{end}}
+  </section>
+  <section class="card" aria-labelledby="recent-title">
+    <div class="card-head"><h2 id="recent-title">Recent webhooks</h2><a class="small" href="/events">All events →</a></div>
+    {{if .Data.O.RecentEvents}}
+    <ul class="list">
+      {{range .Data.O.RecentEvents}}
+      <li>
+        <div class="list-main"><a href="/events/{{.ID}}" class="mono">{{.ID}}</a><span class="muted small">{{.SourceName}} · {{bytes .BodySize}} · {{timeAgo .ReceivedAt}}</span></div>
+        <div class="list-side small">{{.DeliveryCount}} deliveries{{if gt .FailedCount 0}} · <span class="text-err">{{.FailedCount}} failed</span>{{end}}</div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="empty-inline">No webhooks received yet.</p>{{end}}
+  </section>
+</div>
+{{end}}
+{{define "results"}}{{end}}

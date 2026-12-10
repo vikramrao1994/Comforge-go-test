@@ -1,0 +1,36 @@
+{
+  "schema": "comforge-architecture-policy/v1",
+  "analyzers": {
+    "go": { "profiles": [{ "goos": "linux", "goarch": "amd64" }] }
+  },
+  "domains": [
+    { "id": "cmd", "root": "cmd", "description": "Binaries: the server entry point and the sample producer/receiver.", "mayImport": ["app", "config", "service", "store", "domain", "platform"], "language": "go" },
+    { "id": "app", "root": "internal/app", "description": "Composition root: wires configuration, store, services, engine and HTTP.", "mayImport": ["config", "domain", "platform", "store", "service", "delivery", "httpapi"], "language": "go" },
+    { "id": "httpapi", "root": "internal/http", "description": "HTTP transports: ingestion, REST API, dashboard. Calls services only.", "mayImport": ["service", "domain", "platform"], "language": "go" },
+    { "id": "delivery", "root": "internal/delivery", "description": "Background delivery engine: workers, reaper, retention.", "mayImport": ["service", "store", "domain", "platform"], "language": "go" },
+    { "id": "service", "root": "internal/service", "description": "Use cases: authentication, sources, destinations, ingestion, replay.", "mayImport": ["store", "domain", "platform"], "language": "go" },
+    { "id": "store", "root": "internal/store", "description": "PostgreSQL persistence; the only database user.", "mayImport": ["domain"], "language": "go" },
+    { "id": "config", "root": "internal/config", "description": "Environment configuration.", "mayImport": ["platform"], "language": "go" },
+    { "id": "platform", "root": "internal/platform", "description": "Self-contained libraries (crypto, signatures, SSRF, metrics); no HookRelay imports.", "language": "go" },
+    { "id": "domain", "root": "internal/domain", "description": "Core types and pure rules; imports no other layer.", "language": "go" }
+  ],
+  "rules": [
+    { "id": "manifest-integrity", "type": "manifest-integrity", "severity": "error" },
+    {
+      "id": "layer-dependencies",
+      "type": "domain-dependencies",
+      "severity": "error",
+      "remediation": "Depend inward: transports call services, services call the store, and only internal/app wires layers together."
+    },
+    { "id": "cycles", "type": "cycles", "severity": "error" },
+    {
+      "id": "database-only-in-store",
+      "type": "restricted-dependency",
+      "severity": "error",
+      "from": ["cmd/**/*.go", "internal/app/**/*.go", "internal/http/**/*.go", "internal/delivery/**/*.go", "internal/service/**/*.go", "internal/config/**/*.go", "internal/platform/**/*.go", "internal/domain/**/*.go"],
+      "packages": ["database/sql", "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool", "github.com/jackc/pgx/v5/pgconn"],
+      "remediation": "Only internal/store talks to PostgreSQL; add a store method instead."
+    },
+    { "id": "unmapped-directories", "type": "unmapped-directories", "severity": "warning", "watch": ["internal", "cmd"], "extensions": [".go"] }
+  ]
+}

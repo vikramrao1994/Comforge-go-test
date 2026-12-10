@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$e := .Data.E}}
+<div class="page-head">
+  <div><nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a> /</nav><h1 class="mono">{{$e.ID}}</h1>
+  <p class="muted">from <a href="/sources/{{$e.SourceID}}">{{$e.SourceName}}</a> · <time datetime="{{isoTime $e.ReceivedAt}}">{{fmtTime $e.ReceivedAt}}</time></p></div>
+</div>
+
+<div class="grid-2">
+<section class="card" aria-labelledby="meta-title">
+  <h2 id="meta-title">Request</h2>
+  <dl class="kv">
+    <dt>Method</dt><dd><code>{{$e.Method}}</code></dd>
+    <dt>Content type</dt><dd><code>{{with $e.ContentType}}{{.}}{{else}}—{{end}}</code></dd>
+    <dt>Size</dt><dd>{{bytes $e.BodySize}}</dd>
+    <dt>Idempotency key</dt><dd>{{with $e.IdempotencyKey}}<code>{{.}}</code>{{else}}<span class="muted">none</span>{{end}}</dd>
+    <dt>Client address</dt><dd><code>{{$e.RemoteAddr}}</code></dd>
+  </dl>
+  <details><summary>Headers ({{len $e.Headers}})</summary>
+    <dl class="kv kv-mono">{{range $k, $v := $e.Headers}}<dt>{{$k}}</dt><dd>{{$v}}</dd>{{end}}</dl>
+    <p class="muted small">Credentials and signatures are redacted before storage.</p>
+  </details>
+</section>
+<section class="card" aria-labelledby="replay-title">
+  <h2 id="replay-title">Replay</h2>
+  {{if .User.CanWrite}}
+  <form method="post" action="/events/{{$e.ID}}/replay" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label class="field"><span>Destination</span>
+      <select name="destination_id" required><option value="">Choose a destination…</option>{{range .Data.Destinations}}<option value="{{.ID}}">{{.Name}}{{if not .Enabled}} (disabled){{end}}</option>{{end}}</select></label>
+    <label class="field"><span>Reason <span class="muted">(optional)</span></span><input name="reason" maxlength="500" placeholder="Receiver bug fixed in v2.3.1"></label>
+    <button class="btn" type="submit">Replay event</button>
+  </form>
+  {{else}}<p class="muted">Viewers cannot replay events.</p>{{end}}
+  {{if .Data.Replays}}
+  <h3>Replay history</h3>
+  <ul class="list">{{range .Data.Replays}}<li><div class="list-main">{{if .NewDelivery}}<a class="mono" href="/deliveries/{{.NewDelivery}}">{{.NewDelivery}}</a>{{end}}<span class="small muted">by {{with .RequestedByEmail}}{{.}}{{else}}deleted user{{end}} · {{timeAgo .CreatedAt}}{{with .Reason}} · “{{.}}”{{end}}</span></div></li>{{end}}</ul>
+  {{end}}
+</section>
+</div>
+
+<section class="card" aria-labelledby="payload-title">
+  <div class="card-head"><h2 id="payload-title">Payload</h2>{{if isJSON $e.Body}}<span class="tag">JSON</span>{{end}}</div>
+  <pre class="code payload"><code>{{prettyBody $e.Body}}</code></pre>
+</section>
+
+<section class="card" aria-labelledby="dl-title">
+  <h2 id="dl-title">Deliveries</h2>
+  {{if .Data.Deliveries}}{{template "delivery-table" dict "Rows" .Data.Deliveries "Select" false "HideDest" false}}
+  {{else}}<p class="empty-inline">This event was not routed to any destination (none were linked and enabled when it arrived). You can still replay it to a destination above.</p>{{end}}
+</section>
+{{end}}

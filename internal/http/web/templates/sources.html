@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Sources</h1><p class="muted">Ingestion endpoints that receive webhooks from providers.</p></div>
+  {{if .User.CanWrite}}<a class="btn btn-primary" href="/sources/new">New source</a>{{end}}
+</div>
+<form class="filters card" role="search" method="get" action="/sources" hx-get="/sources" hx-target="#results" hx-push-url="true" hx-trigger="input changed delay:300ms from:input[type=search], submit" hx-indicator="#results-spin">
+  <label class="field grow"><span class="visually-hidden">Search sources</span><input type="search" name="q" value="{{.Query.Get "q"}}" placeholder="Search by name…"></label>
+  <noscript><button class="btn" type="submit">Search</button></noscript>
+  <span id="results-spin">{{template "spinner"}}</span>
+</form>
+<div id="results">{{template "results" .}}</div>
+{{end}}
+
+{{define "results"}}
+{{if .Data.Sources}}
+<div class="card table-card"><div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Ingestion URL</th><th scope="col">Signature</th><th scope="col" class="num">Events (24h)</th><th scope="col">Last event</th><th scope="col" class="num">Destinations</th></tr></thead>
+  <tbody>
+  {{range .Data.Sources}}
+  <tr>
+    <th scope="row"><a href="/sources/{{.ID}}">{{.Name}}</a>{{with .Description}}<div class="muted small truncate">{{.}}</div>{{end}}</th>
+    <td>{{template "enabled" .Enabled}}</td>
+    <td class="url-cell">{{template "copy" ($.Data.Svc.IngestURL .Source)}}</td>
+    <td><span class="tag">{{.SignatureMode}}</span></td>
+    <td class="num">{{num .Events24h}}</td>
+    <td>{{if .LastEventAt}}<time datetime="{{isoTime (timePtr .LastEventAt)}}" title="{{fmtTime (timePtr .LastEventAt)}}">{{timeAgo (timePtr .LastEventAt)}}</time>{{else}}<span class="muted">never</span>{{end}}</td>
+    <td class="num">{{.Destinations}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div></div>
+{{else if .Query.Get "q"}}
+<div class="card empty"><p>No sources match “{{.Query.Get "q"}}”.</p><a class="btn" href="/sources">Clear search</a></div>
+{{else}}
+<div class="card empty">
+  <h2>No sources yet</h2>
+  <p class="muted">A source gives a webhook provider a unique URL to send events to. HookRelay verifies, stores and forwards them.</p>
+  {{if .User.CanWrite}}<a class="btn btn-primary" href="/sources/new">Create your first source</a>{{end}}
+</div>
+{{end}}
+{{end}}

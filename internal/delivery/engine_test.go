@@ -169,7 +169,9 @@ func TestExhaustedRetriesFail(t *testing.T) {
 }
 
 func TestNonRetryableResponseFailsImmediately(t *testing.T) {
-	rc := newReceiver(t, func(_ int, w http.ResponseWriter, _ *http.Request) { http.Error(w, "bad", http.StatusUnprocessableEntity) })
+	rc := newReceiver(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "bad", http.StatusUnprocessableEntity)
+	})
 	f := setup(t, rc.srv.URL, fast)
 	f.app.Start()
 	ev := f.send(t, `{}`)

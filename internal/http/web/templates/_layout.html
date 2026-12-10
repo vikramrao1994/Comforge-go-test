@@ -20,6 +20,7 @@
     <div class="brand"><a href="/" aria-label="HookRelay overview">{{template "logo"}}<span>HookRelay</span></a></div>
     <details class="nav-toggle" open>
       <summary aria-label="Menu"><span class="hamburger" aria-hidden="true"></span><span class="visually-hidden">Menu</span></summary>
+      <div class="nav-panel">
       <nav aria-label="Primary">
         <ul>
           {{template "navitem" dict "Href" "/" "Key" "overview" "Label" "Overview" "Cur" .Nav "Icon" "M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"}}
@@ -43,6 +44,7 @@
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
         </form>
+      </div>
       </div>
     </details>
   </header>

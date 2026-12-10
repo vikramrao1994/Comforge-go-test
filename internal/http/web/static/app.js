@@ -44,6 +44,11 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     apply(saved());
+    // The menu renders open (so it works without JS); collapse it on small screens.
+    var nav = document.querySelector(".nav-toggle");
+    var narrow = window.matchMedia("(max-width: 900px)");
+    if (nav && narrow.matches) nav.removeAttribute("open");
+    narrow.addEventListener("change", function (m) { if (nav && !m.matches) nav.setAttribute("open", ""); });
     // Auto-dismiss server-rendered success flashes.
     document.querySelectorAll(".toast:not(.toast-error)").forEach(function (el) {
       setTimeout(function () { el.remove(); }, 6000);

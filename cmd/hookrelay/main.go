@@ -4,6 +4,7 @@
 //	hookrelay migrate          apply database migrations and exit
 //	hookrelay user create      create a user (password from HOOKRELAY_NEW_PASSWORD or stdin)
 //	hookrelay healthcheck      exit 0 if the local server is healthy (container HEALTHCHECK)
+//	hookrelay demo             create demo sources/destinations and send sample webhooks
 //	hookrelay gen-key          print a new random encryption key
 //	hookrelay version          print the version
 package main
@@ -49,6 +50,8 @@ func run(args []string) error {
 		return migrate()
 	case "user":
 		return user(args)
+	case "demo":
+		return demo(args)
 	case "healthcheck":
 		return healthcheck()
 	case "gen-key":
@@ -62,7 +65,7 @@ func run(args []string) error {
 		fmt.Println(app.Version)
 		return nil
 	case "help", "--help", "-h":
-		fmt.Println(`usage: hookrelay [serve | migrate | user create | healthcheck | gen-key | version]
+		fmt.Println(`usage: hookrelay [serve | migrate | user create | demo | healthcheck | gen-key | version]
 Configuration is read from HOOKRELAY_* environment variables (see docs/configuration.md).`)
 		return nil
 	}

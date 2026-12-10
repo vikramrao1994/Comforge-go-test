@@ -1,0 +1,74 @@
+{{define "content"}}
+{{$d := .Data.D}}
+<div class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/destinations">Destinations</a> /</nav>
+    <h1>{{$d.Name}} {{template "enabled" $d.Enabled}}</h1>
+    <p class="mono small muted">{{$d.URL}}</p>
+  </div>
+  {{if .User.CanWrite}}
+  <div class="actions">
+    <form method="post" action="/destinations/{{$d.ID}}/test" hx-post="/destinations/{{$d.ID}}/test" hx-target="#test-result" hx-indicator="#test-spin">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn" type="submit">Send test request <span id="test-spin">{{template "spinner"}}</span></button>
+    </form>
+    <form method="post" action="/destinations/{{$d.ID}}/toggle" hx-post="/destinations/{{$d.ID}}/toggle" {{if $d.Enabled}}hx-confirm="Disable “{{$d.Name}}”? New events will skip it and queued deliveries will wait until it is re-enabled."{{end}}>
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="enabled" value="{{if $d.Enabled}}false{{else}}true{{end}}">
+      <button class="btn" type="submit">{{if $d.Enabled}}Disable{{else}}Enable{{end}}</button>
+    </form>
+    <a class="btn" href="/destinations/{{$d.ID}}/edit">Edit</a>
+    <form method="post" action="/destinations/{{$d.ID}}/delete" hx-post="/destinations/{{$d.ID}}/delete" hx-confirm="Delete “{{$d.Name}}”? All of its deliveries and attempt history are permanently deleted.">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-danger-ghost" type="submit">Delete</button>
+    </form>
+  </div>
+  {{end}}
+</div>
+<div id="test-result" aria-live="polite"></div>
+
+<section class="stats" aria-label="Delivery statistics, last 7 days">
+  <div class="stat card"><span class="stat-label">Success rate (7d)</span><span class="stat-value">{{pct $d.Stats.SuccessRate}}</span><span class="stat-sub">{{num $d.Stats.Succeeded}} succeeded</span></div>
+  <div class="stat card"><span class="stat-label">Failed (7d)</span><span class="stat-value {{if gt $d.Stats.Failed 0}}text-err{{end}}">{{num $d.Stats.Failed}}</span><span class="stat-sub">{{if $d.Stats.LastFailureAt}}last {{timeAgo (timePtr $d.Stats.LastFailureAt)}}{{else}}none{{end}}</span></div>
+  <div class="stat card"><span class="stat-label">Queued now</span><span class="stat-value">{{num $d.Stats.Queued}}</span><span class="stat-sub"><a href="/deliveries?destination={{$d.ID}}&amp;status=pending,retrying,processing">View queue</a></span></div>
+  <div class="stat card"><span class="stat-label">Latency</span><span class="stat-value">{{ms $d.Stats.AvgDurationMS}}</span><span class="stat-sub">avg · p95 {{ms $d.Stats.P95DurationMS}}</span></div>
+</section>
+
+<div class="grid-2">
+<section class="card" aria-labelledby="cfg-title">
+  <h2 id="cfg-title">Configuration</h2>
+  <dl class="kv">
+    {{with $d.Description}}<dt>Description</dt><dd>{{.}}</dd>{{end}}
+    <dt>Timeout</dt><dd>{{duration $d.Timeout}}</dd>
+    <dt>Retries</dt><dd>up to {{$d.Retry.MaxAttempts}} attempts · {{schedule $d.Retry}}</dd>
+    <dt>Concurrency</dt><dd>at most {{$d.MaxInFlight}} in flight</dd>
+    <dt>Custom headers</dt><dd>{{if $d.HeaderNames}}{{range $i, $h := $d.HeaderNames}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}} <span class="muted small">(values hidden)</span>{{else}}<span class="muted">none</span>{{end}}</dd>
+    <dt>Signing secret</dt><dd><code>whsec_••••{{$d.SecretHint}}</code></dd>
+  </dl>
+  {{if .User.CanWrite}}
+  <form method="post" action="/destinations/{{$d.ID}}/rotate" data-confirm="Rotate the outbound signing secret for “{{$d.Name}}”? The receiver must be updated to verify the new secret.">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-sm" type="submit">Rotate signing secret</button>
+  </form>
+  {{end}}
+</section>
+<section class="card" aria-labelledby="src-title">
+  <h2 id="src-title">Sources</h2>
+  {{if $d.SourceIDs}}
+  <ul class="list">{{range .Data.Sources}}{{if hasID $d.SourceIDs .ID}}<li><div class="list-main"><a href="/sources/{{.ID}}">{{.Name}}</a></div><div class="list-side">{{template "enabled" .Enabled}}</div></li>{{end}}{{end}}</ul>
+  {{else}}<p class="empty-inline">No sources forward to this destination yet.</p>{{end}}
+</section>
+</div>
+
+<section class="card" aria-labelledby="dl-title">
+  <div class="card-head"><h2 id="dl-title">Recent deliveries</h2><a class="small" href="/deliveries?destination={{$d.ID}}">All deliveries →</a></div>
+  {{if .Data.Deliveries}}{{template "delivery-table" dict "Rows" .Data.Deliveries "Select" false "HideDest" true}}{{else}}<p class="empty-inline">No deliveries yet.</p>{{end}}
+</section>
+{{end}}
+
+{{define "test_result"}}
+{{$t := .Data}}
+<div class="alert {{if $t.OK}}alert-success{{else}}alert-error{{end}}" role="status">
+  <strong>{{if $t.OK}}Test request succeeded{{else}}Test request failed{{end}}</strong>
+  · {{if $t.StatusCode}}HTTP {{$t.StatusCode}}{{else}}no response{{end}} in {{ms $t.DurationMS}}
+  {{with $t.Error}}<div>{{.}}</div>{{end}}
+  {{with $t.Body}}<details><summary>Response body</summary><pre class="code"><code>{{.}}</code></pre></details>{{end}}
+</div>
+{{end}}

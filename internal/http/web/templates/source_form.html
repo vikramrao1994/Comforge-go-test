@@ -1,0 +1,46 @@
+{{define "content"}}
+{{$in := .Data.Input}}
+<div class="page-head">
+  <div><nav class="crumbs" aria-label="Breadcrumb"><a href="/sources">Sources</a> /</nav><h1>{{.Title}}</h1></div>
+</div>
+{{template "formerror" .Data.Err}}
+<form method="post" action="{{if .Data.ID}}/sources/{{.Data.ID}}{{else}}/sources{{end}}" class="card form" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <fieldset>
+    <legend>Details</legend>
+    <label class="field"><span>Name <abbr title="required">*</abbr></span>
+      <input name="name" value="{{$in.Name}}" required maxlength="100" {{if and .Data.Err (eq .Data.Err.Field "name")}}aria-invalid="true" aria-describedby="form-error"{{end}} placeholder="Stripe production"></label>
+    <label class="field"><span>Description</span>
+      <input name="description" value="{{$in.Description}}" maxlength="500" placeholder="Payment events from Stripe"></label>
+    <label class="check"><input type="checkbox" name="enabled" {{if $in.Enabled}}checked{{end}}> Enabled — accept incoming webhooks</label>
+  </fieldset>
+  <fieldset>
+    <legend>Authentication</legend>
+    <div class="radio-cards" role="radiogroup" aria-label="Signature mode">
+      <label class="radio-card"><input type="radio" name="signature_mode" value="hookrelay" {{if eq (toString $in.SignatureMode) "hookrelay"}}checked{{end}}>
+        <strong>HookRelay (recommended)</strong><span class="muted small">Header <code>t=&lt;unix&gt;,v1=&lt;hex&gt;</code>: HMAC-SHA256 of <code>t.body</code>. Timestamps outside the tolerance window are rejected, which blocks replayed requests.</span></label>
+      <label class="radio-card"><input type="radio" name="signature_mode" value="hmac_sha256" {{if eq (toString $in.SignatureMode) "hmac_sha256"}}checked{{end}}>
+        <strong>HMAC-SHA256 of body</strong><span class="muted small">Hex digest, optionally prefixed <code>sha256=</code> (GitHub-style). No timestamp, so it does not protect against replays.</span></label>
+      <label class="radio-card"><input type="radio" name="signature_mode" value="none" {{if eq (toString $in.SignatureMode) "none"}}checked{{end}}>
+        <strong>None</strong><span class="muted small">Anyone with the URL can send events. Use only for trusted networks or testing.</span></label>
+    </div>
+    <div class="row">
+      <label class="field"><span>Signature header</span><input name="signature_header" value="{{$in.SignatureHeader}}" maxlength="100" spellcheck="false"></label>
+      <label class="field"><span>Idempotency header</span><input name="idempotency_header" value="{{$in.IdempotencyHeader}}" maxlength="100" spellcheck="false">
+        <small class="muted">Requests that repeat a key return the original event instead of creating a duplicate.</small></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Forward to destinations</legend>
+    {{if .Data.Destinations}}
+    <div class="checks">
+      {{range .Data.Destinations}}<label class="check"><input type="checkbox" name="destination_ids" value="{{.ID}}" {{if hasID $in.DestinationIDs .ID}}checked{{end}}> {{.Name}} <span class="muted small mono">{{.URL}}</span>{{if not .Enabled}} <span class="tag">disabled</span>{{end}}</label>{{end}}
+    </div>
+    {{else}}<p class="muted">No destinations yet. <a href="/destinations/new">Create one</a>; you can link it later.</p>{{end}}
+  </fieldset>
+  <div class="form-actions">
+    <a class="btn" href="{{if .Data.ID}}/sources/{{.Data.ID}}{{else}}/sources{{end}}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{if .Data.ID}}Save changes{{else}}Create source{{end}}</button>
+  </div>
+</form>
+{{end}}

@@ -1,0 +1,56 @@
+{{define "content"}}
+{{$in := .Data.Input}}
+<div class="page-head">
+  <div><nav class="crumbs" aria-label="Breadcrumb"><a href="/destinations">Destinations</a> /</nav><h1>{{.Title}}</h1></div>
+</div>
+{{template "formerror" .Data.Err}}
+<form method="post" action="{{if .Data.ID}}/destinations/{{.Data.ID}}{{else}}/destinations{{end}}" class="card form" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <fieldset>
+    <legend>Endpoint</legend>
+    <label class="field"><span>Name <abbr title="required">*</abbr></span>
+      <input name="name" value="{{$in.Name}}" required maxlength="100" placeholder="Orders service"></label>
+    <label class="field"><span>URL <abbr title="required">*</abbr></span>
+      <input name="url" type="url" value="{{$in.URL}}" required maxlength="2048" spellcheck="false" placeholder="https://api.example.com/webhooks" {{if and .Data.Err (eq .Data.Err.Field "url")}}aria-invalid="true" aria-describedby="form-error"{{end}}>
+      <small class="muted">Private, loopback and link-local addresses are blocked. Redirects are not followed.</small></label>
+    <label class="field"><span>Description</span><input name="description" value="{{$in.Description}}" maxlength="500"></label>
+    <label class="check"><input type="checkbox" name="enabled" {{if $in.Enabled}}checked{{end}}> Enabled: deliver events to this endpoint</label>
+  </fieldset>
+  <fieldset>
+    <legend>Delivery policy</legend>
+    <div class="row">
+      <label class="field"><span>Timeout (seconds)</span><input type="number" name="timeout_seconds" min="1" max="60" value="{{seconds $in.Timeout}}"></label>
+      <label class="field"><span>Max concurrent requests</span><input type="number" name="max_in_flight" min="1" max="64" value="{{$in.MaxInFlight}}">
+        <small class="muted">Limits how many workers this destination can occupy.</small></label>
+    </div>
+    <div class="row">
+      <label class="field"><span>Max attempts</span><input type="number" name="max_attempts" min="1" max="50" value="{{$in.Retry.MaxAttempts}}"></label>
+      <label class="field"><span>Initial backoff (seconds)</span><input type="number" name="initial_backoff_seconds" min="1" max="3600" value="{{seconds $in.Retry.InitialBackoff}}"></label>
+      <label class="field"><span>Max backoff (seconds)</span><input type="number" name="max_backoff_seconds" min="1" max="86400" value="{{seconds $in.Retry.MaxBackoff}}"></label>
+    </div>
+    <p class="muted small">Current schedule (upper bound per retry; actual delays are jittered between 50% and 100%): {{schedule $in.Retry}}</p>
+  </fieldset>
+  <fieldset>
+    <legend>Custom headers</legend>
+    <p class="muted small">Sent with every request, for example <code>Authorization</code>. Values are encrypted and never displayed again{{if .Data.ID}}; leave a value blank to keep the stored one, or clear the name to remove a header{{end}}.</p>
+    <div class="header-rows">
+      {{range $in.Headers}}
+      <div class="row header-row">
+        <label class="field"><span class="visually-hidden">Header name</span><input name="header_name" value="{{.Name}}" placeholder="Header name" spellcheck="false" maxlength="100"></label>
+        <label class="field"><span class="visually-hidden">Header value</span><input name="header_value" type="password" value="" autocomplete="off" placeholder="{{if .Name}}•••••• (unchanged){{else}}Value{{end}}"></label>
+      </div>
+      {{end}}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Receive events from</legend>
+    {{if .Data.Sources}}
+    <div class="checks">{{range .Data.Sources}}<label class="check"><input type="checkbox" name="source_ids" value="{{.ID}}" {{if hasID $in.SourceIDs .ID}}checked{{end}}> {{.Name}}</label>{{end}}</div>
+    {{else}}<p class="muted">No sources yet. You can link this destination when you create one.</p>{{end}}
+  </fieldset>
+  <div class="form-actions">
+    <a class="btn" href="{{if .Data.ID}}/destinations/{{.Data.ID}}{{else}}/destinations{{end}}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{if .Data.ID}}Save changes{{else}}Create destination{{end}}</button>
+  </div>
+</form>
+{{end}}

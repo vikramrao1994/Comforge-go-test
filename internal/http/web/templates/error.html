@@ -1,0 +1,8 @@
+{{define "content"}}
+<div class="page-head"><div><h1>{{.Data.Status}} · {{.Title}}</h1></div></div>
+<div class="card empty">
+  <p>{{.Data.Message}}</p>
+  {{if .RequestID}}<p class="muted small">Request ID: <code>{{.RequestID}}</code> — include it when reporting this problem.</p>{{end}}
+  <p><a class="btn" href="/">Back to overview</a></p>
+</div>
+{{end}}

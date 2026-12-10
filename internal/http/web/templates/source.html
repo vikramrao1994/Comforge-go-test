@@ -1,0 +1,145 @@
+{{define "content"}}
+{{$s := .Data.Source}}
+<div class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/sources">Sources</a> /</nav>
+    <h1>{{$s.Name}} {{template "enabled" $s.Enabled}}</h1>
+    {{with $s.Description}}<p class="muted">{{.}}</p>{{end}}
+  </div>
+  {{if .User.CanWrite}}
+  <div class="actions">
+    <form method="post" action="/sources/{{$s.ID}}/toggle" hx-post="/sources/{{$s.ID}}/toggle" {{if $s.Enabled}}hx-confirm="Disable “{{$s.Name}}”? Incoming webhooks will be rejected with HTTP 403 until it is re-enabled."{{end}}>
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="enabled" value="{{if $s.Enabled}}false{{else}}true{{end}}">
+      <button class="btn" type="submit">{{if $s.Enabled}}Disable{{else}}Enable{{end}}</button>
+    </form>
+    <a class="btn" href="/sources/{{$s.ID}}/edit">Edit</a>
+    <form method="post" action="/sources/{{$s.ID}}/delete" hx-post="/sources/{{$s.ID}}/delete" hx-confirm="Delete “{{$s.Name}}”? Its ingestion URL stops working immediately and all of its events, deliveries and attempts are permanently deleted.">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-danger-ghost" type="submit">Delete</button>
+    </form>
+  </div>
+  {{end}}
+</div>
+
+<section class="card" aria-labelledby="url-title">
+  <h2 id="url-title">Ingestion URL</h2>
+  <p class="muted small">Send webhooks here with <code>POST</code>. HookRelay responds <code>202 Accepted</code> once the event is stored. Delivery happens in the background.</p>
+  <div class="secret-box">{{template "copy" .Data.IngestURL}}</div>
+</section>
+
+<div class="grid-2">
+<section class="card" aria-labelledby="auth-title">
+  <h2 id="auth-title">Authentication</h2>
+  <dl class="kv">
+    <dt>Signature mode</dt><dd><span class="tag">{{$s.SignatureMode}}</span>{{if eq (toString $s.SignatureMode) "none"}} <span class="text-warn small">Unauthenticated: anyone with the URL can send events.</span>{{end}}</dd>
+    <dt>Signature header</dt><dd><code>{{$s.SignatureHeader}}</code></dd>
+    <dt>Idempotency header</dt><dd><code>{{$s.IdempotencyHeader}}</code></dd>
+    <dt>Signing secret</dt><dd><code>whsec_••••{{$s.SecretHint}}</code> · rotated {{timeAgo $s.SecretRotatedAt}}</dd>
+    {{if $s.PreviousSecretExpiresAt}}{{if (timePtr $s.PreviousSecretExpiresAt).After .Data.Now}}<dt>Previous secret</dt><dd>valid until {{fmtTime (timePtr $s.PreviousSecretExpiresAt)}}</dd>{{end}}{{end}}
+    {{if eq (toString $s.SignatureMode) "hookrelay"}}<dt>Timestamp tolerance</dt><dd>± {{duration .Data.Tolerance}}</dd>{{end}}
+  </dl>
+  {{if .User.CanWrite}}
+  <form method="post" action="/sources/{{$s.ID}}/rotate" class="inline-form" data-confirm="Rotate the signing secret for “{{$s.Name}}”? Senders must be updated with the new secret.">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label class="check small"><input type="checkbox" name="keep_previous" checked> Keep the current secret valid for 24 hours</label>
+    <button class="btn btn-sm" type="submit">Rotate secret</button>
+  </form>
+  {{end}}
+</section>
+
+<section class="card" aria-labelledby="dest-title">
+  <h2 id="dest-title">Destinations</h2>
+  {{if $s.DestinationIDs}}
+  <ul class="list">
+    {{range .Data.Destinations}}{{if hasID $s.DestinationIDs .ID}}
+    <li><div class="list-main"><a href="/destinations/{{.ID}}">{{.Name}}</a><span class="muted small mono truncate">{{.URL}}</span></div><div class="list-side">{{template "enabled" .Enabled}}</div></li>
+    {{end}}{{end}}
+  </ul>
+  {{else}}<p class="empty-inline">Not linked to any destination: events are stored but not forwarded. {{if .User.CanWrite}}<a href="/sources/{{$s.ID}}/edit">Link destinations</a>{{end}}</p>{{end}}
+</section>
+</div>
+
+<section class="card" aria-labelledby="examples-title">
+  <h2 id="examples-title">Send a webhook</h2>
+  <p class="muted small">Export your secret first: <code>export HOOKRELAY_SECRET=whsec_…</code></p>
+  <div class="examples">
+  {{if eq (toString $s.SignatureMode) "hookrelay"}}
+  <details open><summary>curl</summary>
+<pre class="code"><code>BODY='{"type":"order.created","data":{"id":"ord_123"}}'
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$HOOKRELAY_SECRET" | sed 's/^.* //')
+curl -sS -X POST '{{.Data.IngestURL}}' \
+  -H 'Content-Type: application/json' \
+  -H "{{$s.SignatureHeader}}: t=$TS,v1=$SIG" \
+  -H '{{$s.IdempotencyHeader}}: order-created-ord_123' \
+  --data "$BODY"</code></pre></details>
+  <details><summary>Node.js</summary>
+<pre class="code"><code>import { createHmac } from "node:crypto";
+
+const body = JSON.stringify({ type: "order.created", data: { id: "ord_123" } });
+const t = Math.floor(Date.now() / 1000);
+const sig = createHmac("sha256", process.env.HOOKRELAY_SECRET).update(`${t}.${body}`).digest("hex");
+
+await fetch("{{.Data.IngestURL}}", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "{{$s.SignatureHeader}}": `t=${t},v1=${sig}`,
+    "{{$s.IdempotencyHeader}}": "order-created-ord_123",
+  },
+  body,
+});</code></pre></details>
+  <details><summary>Python</summary>
+<pre class="code"><code>import hashlib, hmac, json, os, time, urllib.request
+
+body = json.dumps({"type": "order.created", "data": {"id": "ord_123"}}).encode()
+t = str(int(time.time()))
+sig = hmac.new(os.environ["HOOKRELAY_SECRET"].encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+
+req = urllib.request.Request("{{.Data.IngestURL}}", data=body, method="POST", headers={
+    "Content-Type": "application/json",
+    "{{$s.SignatureHeader}}": f"t={t},v1={sig}",
+    "{{$s.IdempotencyHeader}}": "order-created-ord_123",
+})
+print(urllib.request.urlopen(req).read().decode())</code></pre></details>
+  <details><summary>Go</summary>
+<pre class="code"><code>body := []byte(`{"type":"order.created","data":{"id":"ord_123"}}`)
+t := strconv.FormatInt(time.Now().Unix(), 10)
+mac := hmac.New(sha256.New, []byte(os.Getenv("HOOKRELAY_SECRET")))
+mac.Write([]byte(t + "."))
+mac.Write(body)
+
+req, _ := http.NewRequest("POST", "{{.Data.IngestURL}}", bytes.NewReader(body))
+req.Header.Set("Content-Type", "application/json")
+req.Header.Set("{{$s.SignatureHeader}}", "t="+t+",v1="+hex.EncodeToString(mac.Sum(nil)))
+req.Header.Set("{{$s.IdempotencyHeader}}", "order-created-ord_123")
+resp, err := http.DefaultClient.Do(req)</code></pre></details>
+  {{else if eq (toString $s.SignatureMode) "hmac_sha256"}}
+  <details open><summary>curl</summary>
+<pre class="code"><code>BODY='{"type":"order.created","data":{"id":"ord_123"}}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$HOOKRELAY_SECRET" | sed 's/^.* //')
+curl -sS -X POST '{{.Data.IngestURL}}' \
+  -H 'Content-Type: application/json' \
+  -H "{{$s.SignatureHeader}}: sha256=$SIG" \
+  -H '{{$s.IdempotencyHeader}}: order-created-ord_123' \
+  --data "$BODY"</code></pre></details>
+  {{else}}
+  <details open><summary>curl</summary>
+<pre class="code"><code>curl -sS -X POST '{{.Data.IngestURL}}' \
+  -H 'Content-Type: application/json' \
+  -H '{{$s.IdempotencyHeader}}: order-created-ord_123' \
+  --data '{"type":"order.created","data":{"id":"ord_123"}}'</code></pre></details>
+  {{end}}
+  </div>
+  <p class="muted small">Responses: <code>202</code> accepted · <code>200</code> duplicate idempotency key (original event returned) · <code>401</code> bad signature · <code>403</code> source disabled · <code>413</code> payload too large · <code>429</code> rate limited (honour <code>Retry-After</code>).</p>
+</section>
+
+<section class="card" aria-labelledby="events-title">
+  <div class="card-head"><h2 id="events-title">Recent events</h2><a class="small" href="/events?source={{$s.ID}}">All events from this source →</a></div>
+  {{if .Data.Events}}
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Event</th><th scope="col">Received</th><th scope="col" class="num">Size</th><th scope="col" class="num">Deliveries</th></tr></thead>
+    <tbody>{{range .Data.Events}}<tr><td><a class="mono" href="/events/{{.ID}}">{{.ID}}</a></td><td><time datetime="{{isoTime .ReceivedAt}}" title="{{fmtTime .ReceivedAt}}">{{timeAgo .ReceivedAt}}</time></td><td class="num">{{bytes .BodySize}}</td><td class="num">{{.DeliveryCount}}{{if gt .FailedCount 0}} <span class="text-err">({{.FailedCount}} failed)</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{else}}<p class="empty-inline">No events yet. Send one using the examples above.</p>{{end}}
+</section>
+{{end}}

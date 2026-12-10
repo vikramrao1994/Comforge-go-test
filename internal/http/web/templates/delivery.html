@@ -1,0 +1,61 @@
+{{define "content"}}
+{{$d := .Data.D}}
+<div class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/deliveries">Deliveries</a> /</nav>
+    <h1 class="mono">{{$d.ID}} {{template "status" $d.Status}} {{if $d.IsReplay}}{{template "replaytag"}}{{end}}</h1>
+    <p class="muted">Event <a class="mono" href="/events/{{$d.EventID}}">{{$d.EventID}}</a> from <a href="/sources/{{$d.SourceID}}">{{$d.SourceName}}</a> → <a href="/destinations/{{$d.DestinationID}}">{{$d.DestinationName}}</a></p>
+  </div>
+  {{if and .User.CanWrite (or (eq (toString $d.Status) "failed") (eq (toString $d.Status) "succeeded"))}}
+  <form method="post" action="/deliveries/{{$d.ID}}/replay" class="actions" data-confirm="Replay this delivery to {{$d.DestinationName}}? A new delivery is created; this one and its attempts are kept.">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label class="field"><span class="visually-hidden">Reason</span><input name="reason" maxlength="500" placeholder="Reason (optional)"></label>
+    <button class="btn btn-primary" type="submit">Replay</button>
+  </form>
+  {{end}}
+</div>
+
+{{with $d.Replay}}
+<div class="alert alert-info">This delivery is a <strong>replay</strong>{{if .OriginalDelivery}} of <a class="mono" href="/deliveries/{{.OriginalDelivery}}">{{.OriginalDelivery}}</a>{{end}}, requested by {{with .RequestedByEmail}}{{.}}{{else}}a deleted user{{end}} {{timeAgo .CreatedAt}}{{with .Reason}}: “{{.}}”{{end}}.</div>
+{{end}}
+
+<section class="stats" aria-label="Delivery summary">
+  <div class="stat card"><span class="stat-label">Attempts</span><span class="stat-value">{{$d.AttemptCount}} / {{$d.MaxAttempts}}</span></div>
+  <div class="stat card"><span class="stat-label">Last response</span><span class="stat-value">{{template "httpcode" $d.LastStatusCode}}</span><span class="stat-sub">{{if $d.LastDurationMS}}{{ms $d.LastDurationMS}}{{end}}</span></div>
+  <div class="stat card"><span class="stat-label">{{if $d.CompletedAt}}Completed{{else if $d.NextAttemptAt}}Next attempt{{else}}Created{{end}}</span>
+    <span class="stat-value small-value">{{if $d.CompletedAt}}{{timeAgo (timePtr $d.CompletedAt)}}{{else if $d.NextAttemptAt}}{{until $d.NextAttemptAt}}{{else}}{{timeAgo $d.CreatedAt}}{{end}}</span>
+    <span class="stat-sub">created {{fmtTime $d.CreatedAt}}</span></div>
+</section>
+
+{{with $d.LastError}}<div class="alert alert-error"><strong>Last error:</strong> {{.}}</div>{{end}}
+
+<section class="card" aria-labelledby="att-title">
+  <h2 id="att-title">Attempts</h2>
+  {{if $d.Attempts}}
+  <ol class="timeline">
+    {{range $d.Attempts}}
+    <li class="timeline-item">
+      <div class="timeline-head">
+        <strong>Attempt {{.Number}}</strong> {{template "httpcode" .StatusCode}}
+        <span class="muted small">{{fmtTime .StartedAt}} · {{ms .DurationMS}}{{if and .Error .Retryable}} · retryable{{end}}</span>
+      </div>
+      {{with .Error}}<p class="text-err small">{{.}}</p>{{end}}
+      {{if or .ResponseBody .ResponseHeader}}
+      <details><summary>Response</summary>
+        {{if .ResponseHeader}}<dl class="kv kv-mono">{{range $k, $v := .ResponseHeader}}<dt>{{$k}}</dt><dd>{{$v}}</dd>{{end}}</dl>{{end}}
+        {{with .ResponseBody}}<pre class="code"><code>{{.}}</code></pre><p class="muted small">Up to 4 KB of the response body is kept.</p>{{end}}
+      </details>
+      {{end}}
+    </li>
+    {{end}}
+  </ol>
+  {{else}}<p class="empty-inline">{{if eq (toString $d.Status) "pending"}}Waiting for a worker. If this persists, check that the destination is enabled and workers are running (<code>/readyz</code>).{{else}}No attempts recorded yet.{{end}}</p>{{end}}
+</section>
+
+{{if $d.Replays}}
+<section class="card" aria-labelledby="rep-title">
+  <h2 id="rep-title">Replays of this delivery</h2>
+  {{template "delivery-table" dict "Rows" $d.Replays "Select" false "HideDest" true}}
+</section>
+{{end}}
+{{end}}

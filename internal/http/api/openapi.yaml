@@ -1,0 +1,495 @@
+openapi: 3.1.0
+info:
+  title: HookRelay API
+  version: "1.0"
+  summary: Manage webhook sources, destinations, events, deliveries and replays.
+  description: |
+    The administrative REST API for HookRelay. The webhook ingestion endpoint
+    (`POST /in/{token}`) is documented too, but it uses source signatures
+    instead of API authentication.
+
+    **Authentication.** Send `Authorization: Bearer hr_…`, using a token
+    created under **Settings → API tokens**. A read-only token (scope
+    `viewer`) may only call GET endpoints. Browser sessions also work, but
+    state-changing requests then require the `X-CSRF-Token` header.
+
+    **Errors** use RFC 9457 problem details (`application/problem+json`) and
+    include a `request_id` that matches the server logs.
+
+    **Pagination.** List endpoints accept `limit` (at most 200) and `offset`,
+    and return `has_more`.
+  license: { name: Apache-2.0, identifier: Apache-2.0 }
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Ingestion
+  - name: Sources
+  - name: Destinations
+  - name: Events
+  - name: Deliveries
+  - name: Stats
+  - name: Operations
+
+paths:
+  /in/{token}:
+    post:
+      tags: [Ingestion]
+      summary: Receive a webhook
+      description: |
+        Verifies the source's signature, stores the payload, and schedules one
+        delivery per enabled linked destination, all in one transaction.
+        It responds as soon as the event is durable and does not wait for
+        delivery. Send `Idempotency-Key` (or the header the source names) so
+        that retries do not create duplicate events.
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string }, description: The source's ingestion token. }
+        - name: X-HookRelay-Signature
+          in: header
+          schema: { type: string, example: "t=1735689600,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd" }
+          description: Required unless the source's signature mode is `none`. The header name is configurable per source.
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema: { type: string, format: binary }
+      responses:
+        "202": { description: Accepted and stored, content: { application/json: { schema: { $ref: "#/components/schemas/IngestAck" } } } }
+        "200": { description: Duplicate idempotency key; the original event is returned, content: { application/json: { schema: { $ref: "#/components/schemas/IngestAck" } } } }
+        "400": { $ref: "#/components/responses/IngestError" }
+        "401": { $ref: "#/components/responses/IngestError" }
+        "403": { $ref: "#/components/responses/IngestError" }
+        "404": { $ref: "#/components/responses/IngestError" }
+        "413": { $ref: "#/components/responses/IngestError" }
+        "429": { $ref: "#/components/responses/IngestError" }
+        "503": { $ref: "#/components/responses/IngestError" }
+
+  /api/v1/me:
+    get:
+      tags: [Operations]
+      summary: Current principal
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { user_id: { type: integer }, email: { type: string }, role: { $ref: "#/components/schemas/Role" }, auth: { type: string, enum: [api_token, session] } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/sources:
+    get:
+      tags: [Sources]
+      summary: List sources
+      parameters: [{ name: q, in: query, schema: { type: string }, description: Name search }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SourceList" } } } }
+    post:
+      tags: [Sources]
+      summary: Create a source
+      description: The response includes `signing_secret`. It is shown only this once.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/sources/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [Sources]
+      summary: Get a source
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [Sources]
+      summary: Replace a source's settings
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [Sources]
+      summary: Delete a source, its events and deliveries
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/sources/{id}/rotate-secret:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [Sources]
+      summary: Rotate the signing secret
+      description: With `keep_previous`, the old secret keeps verifying signatures for 24 hours.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { keep_previous: { type: boolean } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Source" } } } }
+
+  /api/v1/destinations:
+    get:
+      tags: [Destinations]
+      summary: List destinations with 7-day statistics
+      parameters: [{ name: q, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DestinationList" } } } }
+    post:
+      tags: [Destinations]
+      summary: Register a destination
+      description: |
+        The URL must resolve to a public address. Private, loopback,
+        link-local and reserved ranges are rejected unless an operator allows
+        them with `HOOKRELAY_SSRF_ALLOW_CIDRS`. The response includes the
+        outbound `signing_secret`, shown only this once.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DestinationInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Destination" } } } }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/v1/destinations/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [Destinations]
+      summary: Get a destination with statistics
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Destination" } } } }
+    put:
+      tags: [Destinations]
+      summary: Replace a destination's settings
+      description: If `headers` is omitted, the stored headers are kept. A header sent with an empty `value` keeps its stored value.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DestinationInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Destination" } } } }
+    delete:
+      tags: [Destinations]
+      summary: Delete a destination and its deliveries
+      responses: { "204": { description: Deleted } }
+  /api/v1/destinations/{id}/rotate-secret:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [Destinations]
+      summary: Rotate the outbound signing secret
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Destination" } } } } }
+  /api/v1/destinations/{id}/test:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [Destinations]
+      summary: Send a signed test request
+      description: Sends a `hookrelay.test` request through the same SSRF-protected client used for deliveries. Nothing is stored.
+      responses:
+        "200":
+          description: Result (check `ok`)
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, status_code: { type: integer }, duration_ms: { type: integer }, error: { type: string }, response_body: { type: string } } } } }
+
+  /api/v1/events:
+    get:
+      tags: [Events]
+      summary: Search events
+      parameters:
+        - { name: source, in: query, schema: { type: integer } }
+        - { name: destination, in: query, schema: { type: integer }, description: Events with a delivery to this destination }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/DeliveryStatus" }, description: Events with a delivery in this status }
+        - { $ref: "#/components/parameters/From" }
+        - { $ref: "#/components/parameters/To" }
+        - { name: q, in: query, schema: { type: string }, description: Exact event ID, exact idempotency key, or a substring of the payload }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Offset" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EventList" } } } }
+  /api/v1/events/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, example: evt_01jg3y7v1c0000000000000000 } }]
+    get:
+      tags: [Events]
+      summary: Get an event with its payload and deliveries
+      description: The `body` field contains text payloads. A non-UTF-8 payload is base64-encoded, and `body_base64` is set to true.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EventDetail" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/v1/events/{id}/replay:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      summary: Replay an event to a destination
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [destination_id], properties: { destination_id: { type: integer }, reason: { type: string, maxLength: 500 } } } } }
+      responses:
+        "202": { description: Replay scheduled, content: { application/json: { schema: { $ref: "#/components/schemas/Delivery" } } } }
+
+  /api/v1/deliveries:
+    get:
+      tags: [Deliveries]
+      summary: Search deliveries
+      parameters:
+        - { name: source, in: query, schema: { type: integer } }
+        - { name: destination, in: query, schema: { type: integer } }
+        - { name: event, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string }, description: "One or more statuses, comma-separated (e.g. `failed,retrying`)" }
+        - { name: replays, in: query, schema: { type: boolean }, description: Only deliveries created by replays }
+        - { $ref: "#/components/parameters/From" }
+        - { $ref: "#/components/parameters/To" }
+        - { name: q, in: query, schema: { type: string }, description: Delivery or event ID }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Offset" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DeliveryList" } } } }
+  /api/v1/deliveries/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [Deliveries]
+      summary: Get a delivery with its attempts and replay links
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DeliveryDetail" } } } }
+  /api/v1/deliveries/{id}/replay:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Deliveries]
+      summary: Replay a completed delivery
+      description: Creates a new delivery linked to this one. The original delivery and its attempts are not changed. Deliveries that are still in progress return 409.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } } } } }
+      responses:
+        "202": { description: Replay scheduled, content: { application/json: { schema: { $ref: "#/components/schemas/Delivery" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/v1/deliveries/replay:
+    post:
+      tags: [Deliveries]
+      summary: Replay many failed deliveries
+      description: |
+        Pass either explicit `delivery_ids` (only failed ones are replayed, and
+        the rest are returned in `skipped`) or a `filter`. A filter replays
+        failed deliveries that have not been replayed before. Each request
+        replays at most 500 deliveries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                delivery_ids: { type: array, items: { type: string }, maxItems: 500 }
+                filter:
+                  type: object
+                  properties:
+                    source_id: { type: integer }
+                    destination_id: { type: integer }
+                    from: { type: string, format: date-time }
+                    to: { type: string, format: date-time }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "202":
+          description: Replays scheduled
+          content: { application/json: { schema: { type: object, properties: { replayed: { type: array, items: { $ref: "#/components/schemas/Delivery" } }, skipped: { type: array, items: { type: string } } } } } }
+
+  /api/v1/stats/overview:
+    get:
+      tags: [Stats]
+      summary: Dashboard statistics
+      parameters: [{ name: window, in: query, schema: { type: string, enum: [24h, 7d, 30d], default: 24h } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window: { type: string }
+                  events: { type: integer }
+                  succeeded: { type: integer }
+                  failed: { type: integer }
+                  queued: { type: integer }
+                  retrying: { type: integer }
+                  success_rate: { type: [number, "null"] }
+                  avg_duration_ms: { type: number }
+                  activity: { type: array, items: { type: object, properties: { start: { type: string, format: date-time }, events: { type: integer }, succeeded: { type: integer }, failed: { type: integer } } } }
+
+  /healthz:
+    get:
+      tags: [Operations]
+      summary: Liveness
+      security: []
+      responses: { "200": { description: Process is up } }
+  /readyz:
+    get:
+      tags: [Operations]
+      summary: Readiness (database, schema, workers, not shutting down)
+      security: []
+      responses: { "200": { description: Ready }, "503": { description: Not ready; see `checks` } }
+  /metrics:
+    get:
+      tags: [Operations]
+      summary: Prometheus metrics
+      description: If `HOOKRELAY_METRICS_TOKEN` is set, send it as a bearer token.
+      security: []
+      responses: { "200": { description: Prometheus text format } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: "hr_…" }
+  parameters:
+    ID: { name: id, in: path, required: true, schema: { type: integer } }
+    From: { name: from, in: query, schema: { type: string }, description: "Inclusive lower bound: RFC 3339 timestamp or YYYY-MM-DD" }
+    To: { name: to, in: query, schema: { type: string }, description: "Exclusive upper bound: RFC 3339 timestamp, or YYYY-MM-DD (which includes that whole day)" }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    Offset: { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+  responses:
+    Problem:
+      description: Error
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    IngestError:
+      description: Error
+      content: { application/json: { schema: { type: object, properties: { error: { type: string }, request_id: { type: string } } } } }
+  schemas:
+    Role: { type: string, enum: [admin, viewer] }
+    DeliveryStatus: { type: string, enum: [pending, processing, retrying, succeeded, failed] }
+    Problem:
+      type: object
+      properties: { title: { type: string }, status: { type: integer }, detail: { type: string }, field: { type: string }, request_id: { type: string } }
+    IngestAck:
+      type: object
+      properties: { event_id: { type: string }, duplicate: { type: boolean }, deliveries: { type: integer } }
+    SourceInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        enabled: { type: boolean, default: true }
+        signature_mode: { type: string, enum: [hookrelay, hmac_sha256, none], default: hookrelay }
+        signature_header: { type: string, default: X-HookRelay-Signature }
+        idempotency_header: { type: string, default: Idempotency-Key }
+        destination_ids: { type: array, items: { type: integer } }
+    Source:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        enabled: { type: boolean }
+        ingest_url: { type: string, format: uri }
+        signature_mode: { type: string }
+        signature_header: { type: string }
+        idempotency_header: { type: string }
+        secret_hint: { type: string, description: Last four characters of the current secret }
+        secret_rotated_at: { type: string, format: date-time }
+        previous_secret_expires_at: { type: string, format: date-time }
+        destination_ids: { type: array, items: { type: integer } }
+        events_24h: { type: integer }
+        last_event_at: { type: string, format: date-time }
+        signing_secret: { type: string, description: Present only in create/rotate responses }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SourceList: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Source" } }, has_more: { type: boolean } } }
+    Retry:
+      type: object
+      properties:
+        max_attempts: { type: integer, minimum: 1, maximum: 50, default: 8 }
+        initial_backoff_seconds: { type: integer, minimum: 1, maximum: 3600, default: 10 }
+        max_backoff_seconds: { type: integer, maximum: 86400, default: 3600 }
+    DestinationInput:
+      type: object
+      required: [name, url]
+      properties:
+        name: { type: string, maxLength: 100 }
+        url: { type: string, format: uri }
+        description: { type: string }
+        enabled: { type: boolean, default: true }
+        timeout_seconds: { type: integer, minimum: 1, maximum: 60, default: 10 }
+        retry: { $ref: "#/components/schemas/Retry" }
+        max_in_flight: { type: integer, minimum: 1, maximum: 64, default: 4 }
+        headers: { type: array, maxItems: 20, items: { type: object, properties: { name: { type: string }, value: { type: string } } } }
+        source_ids: { type: array, items: { type: integer } }
+    Destination:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        url: { type: string }
+        description: { type: string }
+        enabled: { type: boolean }
+        timeout_seconds: { type: integer }
+        retry: { $ref: "#/components/schemas/Retry" }
+        max_in_flight: { type: integer }
+        header_names: { type: array, items: { type: string }, description: Header values are never returned }
+        secret_hint: { type: string }
+        source_ids: { type: array, items: { type: integer } }
+        stats:
+          type: object
+          properties:
+            window: { type: string }
+            succeeded: { type: integer }
+            failed: { type: integer }
+            queued: { type: integer }
+            success_rate: { type: [number, "null"] }
+            avg_duration_ms: { type: number }
+            p95_duration_ms: { type: number }
+            last_success_at: { type: [string, "null"], format: date-time }
+            last_failure_at: { type: [string, "null"], format: date-time }
+        signing_secret: { type: string, description: Present only in create/rotate responses }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DestinationList: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Destination" } } } }
+    Event:
+      type: object
+      properties:
+        id: { type: string }
+        source_id: { type: integer }
+        source_name: { type: string }
+        idempotency_key: { type: string }
+        method: { type: string }
+        content_type: { type: string }
+        body_size: { type: integer }
+        received_at: { type: string, format: date-time }
+        delivery_count: { type: integer }
+        failed_count: { type: integer }
+    EventDetail:
+      allOf:
+        - $ref: "#/components/schemas/Event"
+        - type: object
+          properties:
+            headers: { type: object, additionalProperties: { type: string }, description: Credentials redacted }
+            body: { type: string }
+            body_base64: { type: boolean }
+            deliveries: { type: array, items: { $ref: "#/components/schemas/Delivery" } }
+    EventList: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Event" } }, has_more: { type: boolean }, limit: { type: integer }, offset: { type: integer } } }
+    Delivery:
+      type: object
+      properties:
+        id: { type: string }
+        event_id: { type: string }
+        source_id: { type: integer }
+        source_name: { type: string }
+        destination_id: { type: integer }
+        destination_name: { type: string }
+        status: { $ref: "#/components/schemas/DeliveryStatus" }
+        attempt_count: { type: integer }
+        max_attempts: { type: integer }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        last_status_code: { type: [integer, "null"] }
+        last_error: { type: string }
+        last_duration_ms: { type: [integer, "null"] }
+        is_replay: { type: boolean }
+        replay_of: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        completed_at: { type: [string, "null"], format: date-time }
+    DeliveryDetail:
+      allOf:
+        - $ref: "#/components/schemas/Delivery"
+        - type: object
+          properties:
+            attempts:
+              type: array
+              items:
+                type: object
+                properties:
+                  number: { type: integer }
+                  started_at: { type: string, format: date-time }
+                  duration_ms: { type: integer }
+                  status_code: { type: [integer, "null"] }
+                  error: { type: string }
+                  retryable: { type: boolean }
+                  response_headers: { type: object, additionalProperties: { type: string } }
+                  response_body: { type: string, description: First 4 KB, sanitized }
+            replay: { type: object, description: Present when this delivery is a replay }
+            replays: { type: array, items: { $ref: "#/components/schemas/Delivery" } }
+    DeliveryList: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Delivery" } }, has_more: { type: boolean }, limit: { type: integer }, offset: { type: integer } } }

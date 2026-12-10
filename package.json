@@ -1,0 +1,17 @@
+{
+  "name": "hookrelay-tooling",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Engineering tooling for HookRelay (Comforge). The application itself is Go; see go.mod.",
+  "scripts": {
+    "architecture": "comforge architecture validate",
+    "knowledge": "comforge knowledge search"
+  },
+  "devDependencies": {
+    "@comforge/cli": "0.19.0",
+    "@comforge/knowledge": "0.1.2",
+    "@comforge/validation": "0.6.0",
+    "tree-sitter-go": "0.25.0",
+    "web-tree-sitter": "0.27.2"
+  }
+}

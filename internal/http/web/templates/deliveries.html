@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Deliveries</h1><p class="muted">Each event routed to each destination, with every attempt recorded.</p></div>
+</div>
+<nav class="tabs" aria-label="Filter by status">
+  <a href="/deliveries{{queryWith .Query "status" ""}}" {{if eq .Data.Status ""}}aria-current="page"{{end}}>All</a>
+  {{range statuses}}<a href="/deliveries{{queryWith $.Query "status" (toString .)}}" {{if eq (toString .) $.Data.Status}}aria-current="page"{{end}}>{{statusLabel .}}</a>{{end}}
+</nav>
+<form class="filters card" role="search" method="get" action="/deliveries" hx-get="/deliveries" hx-target="#results" hx-push-url="true" hx-trigger="change, input changed delay:300ms from:input[type=search], submit" hx-indicator="#results-spin">
+  {{with .Query.Get "status"}}<input type="hidden" name="status" value="{{.}}">{{end}}
+  <label class="field grow"><span>Search</span><input type="search" name="q" value="{{.Query.Get "q"}}" placeholder="Delivery or event ID"></label>
+  {{template "source-dest-filters" dict "Opts" .Data.Opts "Query" .Query}}
+  <label class="check"><input type="checkbox" name="replays" value="1" {{if .Query.Get "replays"}}checked{{end}}> Replays only</label>
+  <div class="filter-actions"><button class="btn" type="submit">Apply</button><span id="results-spin">{{template "spinner"}}</span></div>
+</form>
+<div id="results" aria-live="polite">{{template "results" .}}</div>
+{{end}}
+
+{{define "results"}}
+{{if and .Data.CanBulk .User.CanWrite .Data.Deliveries}}
+<form id="bulk-replay" class="bulkbar card" method="post" action="/deliveries/replay" data-confirm="Replay the selected failed deliveries? Each creates a new delivery; history is preserved.">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <label class="field grow"><span class="visually-hidden">Reason</span><input name="reason" maxlength="500" placeholder="Reason for replay (optional)"></label>
+  <button class="btn" type="submit">Replay selected</button>
+</form>
+<form method="post" action="/deliveries/replay" class="bulk-all" data-confirm="Replay every failed delivery matching the current filters (up to 500) that has not already been replayed?">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="all" value="1">
+  {{range $k, $v := .Query}}{{if ne $k "page"}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}{{end}}
+  <button class="btn btn-sm btn-ghost" type="submit">Replay all failed matching these filters</button>
+</form>
+{{end}}
+{{if .Data.Deliveries}}
+<div class="card table-card">{{template "delivery-table" dict "Rows" .Data.Deliveries "Select" (and .Data.CanBulk .User.CanWrite) "HideDest" false}}</div>
+{{template "pager" dict "P" .Data.Pager "Q" .Query}}
+{{else}}
+<div class="card empty"><p>No deliveries match.</p>{{if .Query}}<a class="btn" href="/deliveries">Reset filters</a>{{end}}</div>
+{{end}}
+{{end}}

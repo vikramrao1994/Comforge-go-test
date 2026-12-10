@@ -1,0 +1,105 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0,"selfRequestsOnly":true}'>
+<title>{{.Title}} · HookRelay</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/theme.js"></script>
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+{{if .User}}
+<body hx-headers='{{jsonAttr (dict "X-CSRF-Token" .CSRF)}}'>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+  <header class="sidebar">
+    <div class="brand"><a href="/" aria-label="HookRelay overview">{{template "logo"}}<span>HookRelay</span></a></div>
+    <details class="nav-toggle" open>
+      <summary aria-label="Menu"><span class="hamburger" aria-hidden="true"></span><span class="visually-hidden">Menu</span></summary>
+      <div class="nav-panel">
+      <nav aria-label="Primary">
+        <ul>
+          {{template "navitem" dict "Href" "/" "Key" "overview" "Label" "Overview" "Cur" .Nav "Icon" "M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"}}
+          {{template "navitem" dict "Href" "/sources" "Key" "sources" "Label" "Sources" "Cur" .Nav "Icon" "M4 12h10m0 0-4-4m4 4-4 4M20 4v16"}}
+          {{template "navitem" dict "Href" "/destinations" "Key" "destinations" "Label" "Destinations" "Cur" .Nav "Icon" "M4 4v16M10 12h10m0 0-4-4m4 4-4 4"}}
+          {{template "navitem" dict "Href" "/events" "Key" "events" "Label" "Events" "Cur" .Nav "Icon" "M4 6h16M4 12h16M4 18h10"}}
+          {{template "navitem" dict "Href" "/deliveries" "Key" "deliveries" "Label" "Deliveries" "Cur" .Nav "Icon" "M3 12h4l3 8 4-16 3 8h4"}}
+          {{template "navitem" dict "Href" "/settings" "Key" "settings" "Label" "Settings" "Cur" .Nav "Icon" "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"}}
+        </ul>
+      </nav>
+      <div class="sidebar-foot">
+        <button type="button" class="btn btn-ghost btn-sm theme-toggle" data-theme-toggle aria-label="Change color theme">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/></svg>
+          <span data-theme-label>Theme: system</span>
+        </button>
+        <div class="whoami">
+          <span class="truncate" title="{{.User.Email}}">{{.User.Email}}</span>
+          <span class="role role-{{.User.Role}}">{{.User.Role}}</span>
+        </div>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+          <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+        </form>
+      </div>
+      </div>
+    </details>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false">
+      {{with .Flash}}<div class="toast toast-{{.Kind}}" {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}}>{{.Message}}<button type="button" class="toast-close" aria-label="Dismiss">×</button></div>{{end}}
+    </div>
+    {{template "content" .}}
+  </main>
+</div>
+{{template "confirm-dialog"}}
+</body>
+{{else}}
+<body class="bare">
+<main id="main">{{template "content" .}}</main>
+</body>
+{{end}}
+</html>
+{{end}}
+
+{{define "logo"}}<svg class="logo" aria-hidden="true" viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M9 11h7a4 4 0 0 1 0 8h-2m9 2h-7a4 4 0 0 1 0-8h2" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>{{end}}
+
+{{define "navitem"}}<li><a href="{{.Href}}" {{if eq .Key .Cur}}aria-current="page"{{end}}><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="{{.Icon}}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{.Label}}</a></li>{{end}}
+
+{{define "confirm-dialog"}}
+<dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+  <form method="dialog">
+    <h2 id="confirm-title">Are you sure?</h2>
+    <p id="confirm-body"></p>
+    <div class="dialog-actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn btn-danger" value="ok" autofocus>Confirm</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+
+{{define "status"}}<span class="badge badge-{{.}}"><span class="dot" aria-hidden="true"></span>{{statusLabel .}}</span>{{end}}
+
+{{define "enabled"}}{{if .}}<span class="badge badge-succeeded"><span class="dot" aria-hidden="true"></span>Enabled</span>{{else}}<span class="badge badge-muted"><span class="dot" aria-hidden="true"></span>Disabled</span>{{end}}{{end}}
+
+{{define "httpcode"}}{{if hasInt .}}<span class="code code-{{httpClass (deref .)}}">{{deref .}}</span>{{else}}<span class="muted">—</span>{{end}}{{end}}
+
+{{define "replaytag"}}<span class="tag" title="Created by a manual replay">↻ Replay</span>{{end}}
+
+{{define "copy"}}<span class="copyable"><code>{{.}}</code><button type="button" class="btn btn-ghost btn-xs" data-copy="{{.}}" aria-label="Copy to clipboard">Copy</button></span>{{end}}
+
+{{define "pager"}}
+<nav class="pager" aria-label="Pagination">
+  {{if .P.HasPrev}}<a class="btn btn-sm" href="{{queryWith .Q "page" (toString (sub .P.Page 1))}}" hx-get="{{queryWith .Q "page" (toString (sub .P.Page 1))}}" hx-target="#results" hx-push-url="true" rel="prev">‹ Previous</a>{{else}}<span class="btn btn-sm" aria-disabled="true">‹ Previous</span>{{end}}
+  <span class="muted">{{if gt .P.To 0}}Showing {{.P.From}}–{{.P.To}}{{else}}No results{{end}}</span>
+  {{if .P.HasNext}}<a class="btn btn-sm" href="{{queryWith .Q "page" (toString (add .P.Page 1))}}" hx-get="{{queryWith .Q "page" (toString (add .P.Page 1))}}" hx-target="#results" hx-push-url="true" rel="next">Next ›</a>{{else}}<span class="btn btn-sm" aria-disabled="true">Next ›</span>{{end}}
+</nav>
+{{end}}
+
+{{define "formerror"}}{{if .}}<div class="alert alert-error" role="alert" id="form-error"><strong>Couldn’t save.</strong> {{.Message}}</div>{{end}}{{end}}
+
+{{define "spinner"}}<span class="spinner htmx-indicator" aria-hidden="true"></span>{{end}}

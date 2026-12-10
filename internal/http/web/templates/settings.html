@@ -1,0 +1,104 @@
+{{define "content"}}
+{{$s := .Data}}
+<div class="page-head"><div><h1>Settings</h1><p class="muted">Your account, API access{{if .User.CanWrite}}, users{{end}} and system configuration.</p></div></div>
+
+{{with $s.NewToken}}
+<div class="card callout callout-warn" role="status">
+  <h2>API token created: copy it now</h2>
+  <p>This token is shown only once. Use it as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+  <div class="secret-box">{{template "copy" .Token}}</div>
+</div>
+{{end}}
+
+<div class="grid-2">
+<section class="card" aria-labelledby="profile-title">
+  <h2 id="profile-title">Profile</h2>
+  <dl class="kv"><dt>Email</dt><dd>{{$s.User.Email}}</dd><dt>Role</dt><dd><span class="role role-{{$s.User.Role}}">{{$s.User.Role}}</span></dd>{{if $s.User.LastLoginAt}}<dt>Last sign-in</dt><dd>{{fmtTime (timePtr $s.User.LastLoginAt)}}</dd>{{end}}</dl>
+  <h3>Change password</h3>
+  {{if eq $s.ErrTarget "password"}}{{template "formerror" $s.Err}}{{end}}
+  <form method="post" action="/settings/password" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="text" name="username" value="{{$s.User.Email}}" autocomplete="username" hidden>
+    <label class="field"><span>Current password</span><input type="password" name="current_password" autocomplete="current-password" required></label>
+    <label class="field"><span>New password</span><input type="password" name="new_password" autocomplete="new-password" minlength="12" required><small class="muted">At least 12 characters.</small></label>
+    <label class="field"><span>Confirm new password</span><input type="password" name="confirm_password" autocomplete="new-password" required></label>
+    <button class="btn" type="submit">Change password</button>
+  </form>
+</section>
+
+<section class="card" aria-labelledby="tokens-title">
+  <h2 id="tokens-title">API tokens</h2>
+  <p class="muted small">For the REST API documented at <a href="/api/openapi.yaml">/api/openapi.yaml</a>.</p>
+  {{if $s.Tokens}}
+  <ul class="list">
+    {{range $s.Tokens}}
+    <li><div class="list-main"><strong>{{.Name}}</strong><span class="small muted"><code>{{.Prefix}}…</code> · {{if eq (toString .Scope) "admin"}}read/write{{else}}read-only{{end}} · created {{timeAgo .CreatedAt}} · {{if .LastUsedAt}}used {{timeAgo (timePtr .LastUsedAt)}}{{else}}never used{{end}}{{if .ExpiresAt}} · expires {{fmtTime (timePtr .ExpiresAt)}}{{end}}</span></div>
+      <form method="post" action="/settings/tokens/{{.ID}}/delete" hx-post="/settings/tokens/{{.ID}}/delete" hx-confirm="Revoke token “{{.Name}}”? Clients using it will stop working immediately.">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button class="btn btn-sm btn-danger-ghost" type="submit">Revoke</button></form></li>
+    {{end}}
+  </ul>
+  {{else}}<p class="empty-inline">No API tokens.</p>{{end}}
+  {{if eq $s.ErrTarget "tokens"}}{{template "formerror" $s.Err}}{{end}}
+  <form method="post" action="/settings/tokens" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="row">
+      <label class="field grow"><span>Name</span><input name="name" maxlength="100" required placeholder="CI pipeline"></label>
+      <label class="field"><span>Access</span><select name="scope"><option value="viewer">Read-only</option>{{if .User.CanWrite}}<option value="admin">Read/write</option>{{end}}</select></label>
+      <label class="field"><span>Expires</span><select name="expires_days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option><option value="0">Never</option></select></label>
+    </div>
+    <button class="btn" type="submit">Create token</button>
+  </form>
+</section>
+</div>
+
+{{if .User.CanWrite}}
+<section class="card" id="users" aria-labelledby="users-title">
+  <h2 id="users-title">Users</h2>
+  {{if eq $s.ErrTarget "users"}}{{template "formerror" $s.Err}}{{end}}
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {{range $s.Users}}
+    <tr>
+      <td>{{.Email}}</td><td>{{.Name}}</td>
+      <td><form method="post" action="/settings/users/{{.ID}}/role" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <label><span class="visually-hidden">Role for {{.Email}}</span><select name="role" data-autosubmit {{if eq .ID $.User.UserID}}disabled{{end}}><option value="admin" {{if eq (toString .Role) "admin"}}selected{{end}}>Admin</option><option value="viewer" {{if eq (toString .Role) "viewer"}}selected{{end}}>Viewer</option></select></label>
+        <noscript><button class="btn btn-xs" type="submit">Save</button></noscript></form></td>
+      <td>{{if .LastLoginAt}}{{timeAgo (timePtr .LastLoginAt)}}{{else}}<span class="muted">never</span>{{end}}</td>
+      <td>{{if ne .ID $.User.UserID}}<form method="post" action="/settings/users/{{.ID}}/delete" hx-post="/settings/users/{{.ID}}/delete" hx-confirm="Remove {{.Email}}? Their sessions and API tokens are revoked.">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button class="btn btn-sm btn-danger-ghost" type="submit">Remove</button></form>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  <h3>Add a user</h3>
+  <form method="post" action="/settings/users" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="row">
+      <label class="field grow"><span>Email</span><input type="email" name="email" required autocomplete="off"></label>
+      <label class="field grow"><span>Name</span><input name="name" maxlength="100"></label>
+      <label class="field"><span>Role</span><select name="role"><option value="viewer">Viewer (read-only)</option><option value="admin">Admin</option></select></label>
+      <label class="field grow"><span>Initial password</span><input type="password" name="password" minlength="12" required autocomplete="new-password"></label>
+    </div>
+    <button class="btn" type="submit">Add user</button>
+  </form>
+</section>
+{{end}}
+
+<section class="card" aria-labelledby="sys-title">
+  <h2 id="sys-title">System</h2>
+  <p class="muted small">Configured with <code>HOOKRELAY_*</code> environment variables; see <code>docs/configuration.md</code>.</p>
+  <dl class="kv">
+    <dt>Version</dt><dd><code>{{$s.Info.Version}}</code></dd>
+    <dt>Environment</dt><dd>{{$s.Info.Env}}</dd>
+    <dt>Delivery workers</dt><dd>{{$s.Info.Workers}}</dd>
+    <dt>Event retention</dt><dd>{{if gt $s.Info.RetentionDays 0}}{{$s.Info.RetentionDays}} days{{else}}disabled (events kept forever){{end}}</dd>
+    <dt>Max payload size</dt><dd>{{bytes (int64ToInt $s.Info.MaxBodyBytes)}}</dd>
+    <dt>Signature tolerance</dt><dd>± {{duration $s.Info.SigTolerance}}</dd>
+    <dt>Ingest rate limit</dt><dd>{{$s.Info.IngestRateLimit}}</dd>
+    <dt>Database pool</dt><dd>up to {{$s.Info.DatabaseMaxConns}} connections</dd>
+    <dt>SSRF exceptions</dt><dd>{{if $s.Info.SSRFAllow}}<span class="text-warn">{{range $i, $c := $s.Info.SSRFAllow}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</span>{{else}}none (private networks blocked){{end}}</dd>
+  </dl>
+</section>
+{{end}}

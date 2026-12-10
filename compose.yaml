@@ -1,0 +1,66 @@
+# Local development stack: PostgreSQL, HookRelay and a sample receiver.
+#   docker compose up -d --build
+#   docker compose exec hookrelay hookrelay demo     # send demo webhooks
+#   open http://localhost:8080  (admin@example.com / see HOOKRELAY_ADMIN_PASSWORD below)
+name: hookrelay
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: hookrelay
+      POSTGRES_PASSWORD: hookrelay
+      POSTGRES_DB: hookrelay
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hookrelay -d hookrelay"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [hookrelay]
+
+  hookrelay:
+    build: { context: ., target: runtime }
+    image: hookrelay:dev
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      HOOKRELAY_ENV: development
+      HOOKRELAY_DATABASE_URL: postgres://hookrelay:hookrelay@postgres:5432/hookrelay?sslmode=disable
+      HOOKRELAY_BASE_URL: http://localhost:8080
+      # Development-only key. Generate your own for any real deployment:
+      #   docker run --rm hookrelay:dev gen-key
+      HOOKRELAY_ENCRYPTION_KEYS: ${HOOKRELAY_ENCRYPTION_KEYS:-ZGV2LW9ubHkta2V5LWRvLW5vdC11c2UtaW4tcHJvZCE=}
+      HOOKRELAY_ADMIN_EMAIL: ${HOOKRELAY_ADMIN_EMAIL:-admin@example.com}
+      HOOKRELAY_ADMIN_PASSWORD: ${HOOKRELAY_ADMIN_PASSWORD:-hookrelay-dev-password}
+      # Explicit local exception: allow deliveries to containers on this
+      # Compose network (e.g. the sample receiver). Never set in production
+      # unless destinations really live on a private network.
+      HOOKRELAY_SSRF_ALLOW_CIDRS: 172.28.0.0/16
+      HOOKRELAY_DEMO_RECEIVER_URL: http://receiver:9000
+      HOOKRELAY_LOG_FORMAT: ${HOOKRELAY_LOG_FORMAT:-text}
+    networks: [hookrelay]
+    restart: unless-stopped
+
+  receiver:
+    build: { context: ., target: samples }
+    environment:
+      PORT: "9000"
+      RECEIVER_FAIL_RATE: "0.1"
+    ports:
+      - "127.0.0.1:9000:9000"
+    networks: [hookrelay]
+
+volumes:
+  pgdata:
+
+networks:
+  hookrelay:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

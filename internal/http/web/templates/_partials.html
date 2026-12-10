@@ -1,0 +1,33 @@
+{{define "delivery-table"}}
+<div class="table-wrap"><table>
+  <thead><tr>
+    {{if .Select}}<th scope="col" class="select"><input type="checkbox" data-select-all aria-label="Select all failed deliveries on this page"></th>{{end}}
+    <th scope="col">Delivery</th><th scope="col">Status</th>{{if not .HideDest}}<th scope="col">Destination</th>{{end}}<th scope="col">Source</th>
+    <th scope="col" class="num">Attempts</th><th scope="col" class="num">Last response</th><th scope="col">Updated</th>
+  </tr></thead>
+  <tbody>
+  {{range .Rows}}
+  <tr>
+    {{if $.Select}}<td class="select">{{if eq (toString .Status) "failed"}}<input type="checkbox" name="delivery_ids" value="{{.ID}}" form="bulk-replay" aria-label="Select {{.ID}}">{{end}}</td>{{end}}
+    <td><a class="mono" href="/deliveries/{{.ID}}">{{.ID}}</a>{{if .IsReplay}} {{template "replaytag"}}{{end}}
+      {{with .LastError}}<div class="small muted truncate" title="{{.}}">{{truncate . 80}}</div>{{end}}</td>
+    <td>{{template "status" .Status}}{{if eq (toString .Status) "retrying"}}<div class="small muted">next {{until .NextAttemptAt}}</div>{{end}}</td>
+    {{if not $.HideDest}}<td><a href="/destinations/{{.DestinationID}}">{{.DestinationName}}</a></td>{{end}}
+    <td><a href="/sources/{{.SourceID}}">{{.SourceName}}</a></td>
+    <td class="num">{{.AttemptCount}}/{{.MaxAttempts}}</td>
+    <td class="num">{{template "httpcode" .LastStatusCode}}{{if .LastDurationMS}} <span class="muted small">{{ms .LastDurationMS}}</span>{{end}}</td>
+    <td><time datetime="{{isoTime .UpdatedAt}}" title="{{fmtTime .UpdatedAt}}">{{timeAgo .UpdatedAt}}</time></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{end}}
+
+{{define "source-dest-filters"}}
+<label class="field"><span>Source</span>
+  <select name="source"><option value="">All sources</option>{{range .Opts.Sources}}<option value="{{.ID}}" {{if eq (toString .ID) ($.Query.Get "source")}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label class="field"><span>Destination</span>
+  <select name="destination"><option value="">All destinations</option>{{range .Opts.Destinations}}<option value="{{.ID}}" {{if eq (toString .ID) ($.Query.Get "destination")}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label class="field"><span>From</span><input type="date" name="from" value="{{.Query.Get "from"}}"></label>
+<label class="field"><span>To</span><input type="date" name="to" value="{{.Query.Get "to"}}"></label>
+{{end}}

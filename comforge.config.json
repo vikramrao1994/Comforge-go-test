@@ -1,0 +1,23 @@
+{
+  "schema": "comforge-config/v1",
+  "repository": {
+    "owner": "vikramrao1994",
+    "name": "Comforge-go-test",
+    "baseBranch": "main",
+    "remote": "origin"
+  },
+  "checkout": {
+    "provision": [["npm", "ci"], ["go", "mod", "download"]]
+  },
+  "validation": {
+    "commands": [
+      { "name": "vet", "run": ["go", "vet", "./..."] },
+      { "name": "test", "run": ["go", "test", "-race", "./..."] },
+      { "name": "architecture", "run": ["npx", "comforge", "architecture", "validate"] }
+    ],
+    "timeoutSeconds": 1800
+  },
+  "evidence": {
+    "reportDir": "docs/comforge"
+  }
+}
